@@ -9,7 +9,7 @@ What the adapter adds to `rinse-wasm`: the worker protocol (an op byte and a pos
 - `WasmContent::embedded() -> Result<WasmContent, ContentError>` (feature `embedded`, on by default): compiles the worker built into this crate with the default `Backend`.
 - `WasmContent::from_component(bytes, Backend)`: compiles any worker component speaking the protocol (for example a reproducibly built one). `Unavailable` when the bytes do not compile or do not link against WASI 0.2, or Wasmtime cannot run here.
 - `WasmContent::from_runner(WasmRunner)`: wraps an already compiled `rinse_wasm::WasmRunner` (what `apps/rinse-worker` gets from `rinse_host::run`).
-- `Backend::{Native, Pulley}` (re-exported from `rinse-wasm`), `WasmContent::backend()`, `EMBEDDED_WORKER` (the component bytes).
+- `Backend::{Native, Pulley}` and `NATIVE_ALLOWED` (re-exported from `rinse-wasm`), `WasmContent::backend()`, `EMBEDDED_WORKER` (the component bytes).
 - `WasmContent::render_blocking(RenderRequest)`, `decode_part_blocking(PartRequest)`: the same calls on the calling thread, without a Tokio runtime, for the sandboxed worker executable (they start no thread after the first call; see `rinse-wasm`).
 - `WasmContent` implements `Content` (calls on Tokio's blocking pool), is cheap to clone and share as `Arc<dyn Content>`. Compiling takes about a second natively for the 3 MB worker, so build one value and keep it.
 
@@ -30,7 +30,7 @@ No wasmtime or `rinse-wasm` error type crosses the `Content` API; all errors are
 
 ## Platform notes
 
-- **iOS**: build with the `pulley` feature (it turns on `rinse-wasm/pulley`), which makes `Backend::Pulley` the default.
+- **iOS**: `Backend::Pulley` is the default and `Native` is refused (`rinse_wasm::NATIVE_ALLOWED`, re-exported); the `pulley` feature makes Pulley the default elsewhere too. The conformance suite with the hostile corpus passes on Pulley in the iOS simulator and on both backends on the Android emulator (`mise run mobile-ios`, `mise run mobile-android`).
 - **macOS and Linux**: the shell runs this crate inside a sandboxed worker process ([`rinse-mail-process`](../../mail-process/docs/README.md) and [`apps/rinse-worker`](../../../apps/rinse-worker/docs/README.md)), compiling the component before the lockdown. **Windows** and debug fallbacks run it in the calling process.
 
 ## Features

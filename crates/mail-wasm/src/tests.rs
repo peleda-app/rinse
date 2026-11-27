@@ -10,12 +10,19 @@ use super::*;
 
 const TEST_WORKER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rinse-mail-worker-test.wasm"));
 
+/// Native code where the target allows it; on iOS the native tests run on Pulley too.
+const HOST: Backend = if NATIVE_ALLOWED {
+    Backend::Native
+} else {
+    Backend::Pulley
+};
+
 static NATIVE: LazyLock<WasmContent> =
-    LazyLock::new(|| WasmContent::from_component(EMBEDDED_WORKER, Backend::Native).unwrap());
+    LazyLock::new(|| WasmContent::from_component(EMBEDDED_WORKER, HOST).unwrap());
 static PULLEY: LazyLock<WasmContent> =
     LazyLock::new(|| WasmContent::from_component(EMBEDDED_WORKER, Backend::Pulley).unwrap());
 static HOOKS: LazyLock<WasmContent> =
-    LazyLock::new(|| WasmContent::from_component(TEST_WORKER, Backend::Native).unwrap());
+    LazyLock::new(|| WasmContent::from_component(TEST_WORKER, HOST).unwrap());
 static HOOKS_PULLEY: LazyLock<WasmContent> =
     LazyLock::new(|| WasmContent::from_component(TEST_WORKER, Backend::Pulley).unwrap());
 
@@ -52,7 +59,7 @@ async fn conformance_pulley() {
 
 #[test]
 fn default_backend_follows_the_feature() {
-    let expected = if cfg!(feature = "pulley") {
+    let expected = if cfg!(feature = "pulley") || !NATIVE_ALLOWED {
         Backend::Pulley
     } else {
         Backend::Native
@@ -69,9 +76,9 @@ async fn embedded_constructor_works() {
 
 #[test]
 fn from_runner_wraps_a_compiled_worker() {
-    let runner = WasmRunner::new(EMBEDDED_WORKER, Backend::Native).unwrap();
+    let runner = WasmRunner::new(EMBEDDED_WORKER, HOST).unwrap();
     let content = WasmContent::from_runner(runner);
-    assert_eq!(content.backend(), Backend::Native);
+    assert_eq!(content.backend(), HOST);
     let out = content
         .render_blocking(request(fixture("cid-image.eml"), ContentLimits::default()))
         .unwrap();
@@ -81,7 +88,7 @@ fn from_runner_wraps_a_compiled_worker() {
 #[test]
 fn rejects_bytes_that_are_not_a_worker() {
     assert_eq!(
-        WasmContent::from_component(b"not wasm", Backend::Native).unwrap_err(),
+        WasmContent::from_component(b"not wasm", HOST).unwrap_err(),
         ContentError::Unavailable
     );
 }

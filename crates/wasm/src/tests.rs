@@ -5,8 +5,14 @@ use rinse_wasm_fixtures::TEST_WORKER;
 
 use super::*;
 
-static NATIVE: LazyLock<WasmRunner> =
-    LazyLock::new(|| WasmRunner::new(TEST_WORKER, Backend::Native).unwrap());
+/// Native code where the target allows it; on iOS the native tests run on Pulley too.
+const HOST: Backend = if NATIVE_ALLOWED {
+    Backend::Native
+} else {
+    Backend::Pulley
+};
+
+static NATIVE: LazyLock<WasmRunner> = LazyLock::new(|| WasmRunner::new(TEST_WORKER, HOST).unwrap());
 static PULLEY: LazyLock<WasmRunner> =
     LazyLock::new(|| WasmRunner::new(TEST_WORKER, Backend::Pulley).unwrap());
 
@@ -23,7 +29,7 @@ fn echoes(runner: &WasmRunner) {
 
 #[test]
 fn echoes_on_both_backends() {
-    assert_eq!(NATIVE.backend(), Backend::Native);
+    assert_eq!(NATIVE.backend(), HOST);
     assert_eq!(PULLEY.backend(), Backend::Pulley);
     for runner in both() {
         echoes(runner);
@@ -33,20 +39,47 @@ fn echoes_on_both_backends() {
 }
 
 #[test]
-fn default_backend_follows_the_feature() {
-    let expected = if cfg!(feature = "pulley") {
+fn default_backend_follows_the_feature_and_the_target() {
+    let expected = if cfg!(feature = "pulley") || !NATIVE_ALLOWED {
         Backend::Pulley
     } else {
         Backend::Native
     };
     assert_eq!(Backend::default(), expected);
+    assert_eq!(default_for(false, true), Backend::Native);
+    assert_eq!(default_for(true, true), Backend::Pulley);
+    assert_eq!(default_for(false, false), Backend::Pulley);
+}
+
+/// Attack surface: a caller asking for machine code where the system forbids executable
+/// memory gets `Unavailable` before Wasmtime is touched, never a crash at the first call.
+#[test]
+fn native_is_refused_where_executable_memory_is_forbidden() {
+    assert!(!allowed(Backend::Native, false));
+    assert!(allowed(Backend::Pulley, false));
+    assert!(allowed(Backend::Native, true));
+    assert_eq!(
+        NATIVE_ALLOWED,
+        !cfg!(any(
+            target_os = "ios",
+            target_os = "tvos",
+            target_os = "watchos",
+            target_os = "visionos"
+        ))
+    );
+    if !NATIVE_ALLOWED {
+        assert_eq!(
+            WasmRunner::new(TEST_WORKER, Backend::Native).unwrap_err(),
+            WasmError::Unavailable
+        );
+    }
 }
 
 #[test]
 fn rejects_bytes_that_are_not_a_component() {
     for bytes in [&b"not wasm"[..], &[], b"\0asm\x01\0\0\0"] {
         assert_eq!(
-            WasmRunner::new(bytes, Backend::Native).unwrap_err(),
+            WasmRunner::new(bytes, HOST).unwrap_err(),
             WasmError::Unavailable
         );
     }
@@ -172,5 +205,5 @@ async fn runs_concurrently_on_the_blocking_pool() {
 fn clones_share_the_component() {
     let clone = NATIVE.clone();
     echoes(&clone);
-    assert!(format!("{clone:?}").contains("Native"));
+    assert!(format!("{clone:?}").contains(&format!("{HOST:?}")));
 }

@@ -16,7 +16,7 @@ use rinse_mail::{
 };
 use rinse_wasm::{Limits, WasmError, WasmRunner};
 
-pub use rinse_wasm::Backend;
+pub use rinse_wasm::{Backend, NATIVE_ALLOWED};
 
 const OP_RENDER: u8 = 0;
 const OP_DECODE_PART: u8 = 1;

@@ -35,6 +35,14 @@ run = [
   "cargo check --target aarch64-pc-windows-msvc -p rinse-mail -p rinse-mail-engine -p rinse-mail-direct -p rinse-mail-process -p rinse-mail-worker -p rinse-doc-model -p rinse-text",
 ]
 
+[tasks.mobile-ios]
+description = "Wall 1 suites (rinse-wasm, rinse-mail-wasm with the hostile corpus, Pulley) in the booted iOS simulator"
+run = "bash scripts/mobile-tests.sh ios"
+
+[tasks.mobile-android]
+description = "Wall 1 suites (rinse-wasm, rinse-mail-wasm with the hostile corpus) on the attached Android emulator"
+run = "bash scripts/mobile-tests.sh android"
+
 [tasks.fuzz]
 description = "Fuzz: `mise run fuzz -- all 60` (every target 60 s), `mise run fuzz -- <target> [secs]`, `build`, `list`, `replay <target> <file>`"
 run = "bash fuzz/run.sh"

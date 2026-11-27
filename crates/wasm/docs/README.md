@@ -14,7 +14,7 @@ A `wasi:cli/command` component (what `cargo build --target wasm32-wasip2` makes 
 - `WasmRunner::run_blocking(input: Vec<u8>, &Limits) -> Result<Bytes, WasmError>`: one call on the calling thread. Outside a Tokio runtime it enters a current-thread runtime owned by the value (created on the first call), so WASI does not start its own multi-threaded one: after the first call a call starts no thread and opens no descriptor, which a worker under seccomp relies on.
 - `WasmRunner::run(input, Limits)`: the same on Tokio's blocking pool.
 - `WasmRunner::backend()`. Cheap to clone; clones share the compiled component.
-- `Backend::{Native, Pulley}`: `Native` compiles to machine code with Cranelift; `Pulley` compiles to Pulley bytecode run by Wasmtime's interpreter, with no executable memory. `Backend::default()` is `Pulley` with the `pulley` feature, `Native` without.
+- `Backend::{Native, Pulley}`: `Native` compiles to machine code with Cranelift; `Pulley` compiles to Pulley bytecode run by Wasmtime's interpreter, with no executable memory. `Backend::default()` is `Pulley` with the `pulley` feature or where `NATIVE_ALLOWED` is false (iOS, tvOS, watchOS, visionOS), `Native` otherwise. `WasmRunner::new` refuses `Native` with `Unavailable` where `NATIVE_ALLOWED` is false, before Wasmtime is touched.
 - `Limits { memory_bytes, time_budget, max_output_bytes }`; default 256 MiB, 2 s, 64 MiB.
 - `WasmError::{Unavailable, Timeout, MemoryExceeded, OutputTooLarge, Crashed}`.
 
@@ -33,8 +33,8 @@ Per call:
 
 ## Platform notes
 
-- **iOS** allows no JIT and no helper processes: build with the `pulley` feature (or pass `Backend::Pulley`). Pulley is roughly 25 times slower than native code in an optimized build (and about 100 times slower again in an unoptimized one). Compiling still uses Cranelift at run time; shipping a precompiled component and a runtime-only Wasmtime is a later step.
-- **macOS, Windows, Linux, Android** use `Native`. Wall 2 (an OS process sandbox around this runtime) is [`rinse-process`](../../process/docs/README.md) with [`rinse-host`](../../host/docs/README.md) as the worker, which compiles the component before the lockdown.
+- **iOS** allows no JIT and no helper processes: `Pulley` is the default there and `Native` is refused, without a feature. The suites pass as test binaries in the iOS simulator (`mise run mobile-ios`). Pulley is roughly 25 times slower than native code in an optimized build (and about 100 times slower again in an unoptimized one). Compiling still uses Cranelift at run time; shipping a precompiled component and a runtime-only Wasmtime is a later step.
+- **macOS, Windows, Linux, Android** use `Native`; on Android the suites pass on the emulator (`mise run mobile-android`). Wall 2 (an OS process sandbox around this runtime) is [`rinse-process`](../../process/docs/README.md) with [`rinse-host`](../../host/docs/README.md) as the worker, which compiles the component before the lockdown.
 - Wasmtime reserves virtual address space per linear memory (several GiB on 64-bit hosts); concurrent calls each reserve their own.
 
 ## Features

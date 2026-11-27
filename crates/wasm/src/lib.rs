@@ -32,15 +32,33 @@ pub enum Backend {
     Pulley,
 }
 
+/// Whether this target may run [`Backend::Native`]: `false` on Apple's mobile systems (iOS,
+/// tvOS, watchOS, visionOS), which give apps no executable memory.
+pub const NATIVE_ALLOWED: bool = !cfg!(any(
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "watchos",
+    target_os = "visionos"
+));
+
 impl Default for Backend {
-    /// [`Backend::Pulley`] with the `pulley` feature, [`Backend::Native`] without.
+    /// [`Backend::Pulley`] with the `pulley` feature or where [`NATIVE_ALLOWED`] is false,
+    /// [`Backend::Native`] otherwise.
     fn default() -> Self {
-        if cfg!(feature = "pulley") {
-            Self::Pulley
-        } else {
-            Self::Native
-        }
+        default_for(cfg!(feature = "pulley"), NATIVE_ALLOWED)
     }
+}
+
+fn default_for(pulley_feature: bool, native_allowed: bool) -> Backend {
+    if pulley_feature || !native_allowed {
+        Backend::Pulley
+    } else {
+        Backend::Native
+    }
+}
+
+fn allowed(backend: Backend, native_allowed: bool) -> bool {
+    backend == Backend::Pulley || native_allowed
 }
 
 /// The limits of one call.
@@ -125,8 +143,12 @@ impl Drop for Inner {
 impl WasmRunner {
     /// Compiles a component from its bytes, which takes a moment: build one value and keep it.
     /// Fails with [`WasmError::Unavailable`] when the bytes are not a `wasi:cli/command`
-    /// component linking against WASI 0.2, or Wasmtime cannot run on this platform.
+    /// component linking against WASI 0.2, or Wasmtime cannot run on this platform, and for
+    /// [`Backend::Native`] where [`NATIVE_ALLOWED`] is false.
     pub fn new(component: &[u8], backend: Backend) -> Result<Self, WasmError> {
+        if !allowed(backend, NATIVE_ALLOWED) {
+            return Err(WasmError::Unavailable);
+        }
         let mut config = Config::new();
         config.epoch_interruption(true);
         if backend == Backend::Pulley {
