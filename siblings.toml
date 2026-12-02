@@ -1,0 +1,3 @@
+# Commits of the sibling repositories CI checks out beside this one. Change them with `dojo siblings bump`.
+[siblings]
+dojo = "48c729a1a40d4ef237df4d0497fe759ed6e5ef6c"
