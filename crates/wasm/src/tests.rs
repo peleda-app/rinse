@@ -103,6 +103,17 @@ fn spinning_component_times_out() {
 }
 
 #[test]
+fn the_epoch_follows_wall_time_when_the_ticker_oversleeps() {
+    let mut ticked = 0;
+    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(4)), 0);
+    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(5)), 1);
+    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(100)), 19);
+    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(103)), 0);
+    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(3_000)), 580);
+    assert_eq!(ticked, 600);
+}
+
+#[test]
 fn hungry_component_hits_the_memory_limit() {
     let limits = Limits {
         memory_bytes: 64 << 20,

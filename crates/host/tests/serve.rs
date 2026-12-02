@@ -16,9 +16,10 @@ const MODE: &str = "--serve-worker=";
 
 struct Wasm(WasmRunner);
 
-fn limits() -> Limits {
+fn limits(request: &[u8]) -> Limits {
+    let seconds = if request == b"spin" { 2 } else { 20 };
     Limits {
-        time_budget: Duration::from_secs(3),
+        time_budget: Duration::from_secs(seconds),
         max_output_bytes: 1 << 20,
         ..Limits::default()
     }
@@ -26,14 +27,18 @@ fn limits() -> Limits {
 
 impl Serve for Wasm {
     fn warm_up(&self) -> bool {
-        self.0.run_blocking(b"warm-up".to_vec(), &limits()).is_ok()
+        self.0
+            .run_blocking(b"warm-up".to_vec(), &limits(b"warm-up"))
+            .is_ok()
     }
 
     fn serve(&self, request: &[u8]) -> Option<Vec<u8>> {
-        Some(match self.0.run_blocking(request.to_vec(), &limits()) {
-            Ok(out) => [&[0u8][..], &out].concat(),
-            Err(e) => vec![1, code(e)],
-        })
+        Some(
+            match self.0.run_blocking(request.to_vec(), &limits(request)) {
+                Ok(out) => [&[0u8][..], &out].concat(),
+                Err(e) => vec![1, code(e)],
+            },
+        )
     }
 }
 

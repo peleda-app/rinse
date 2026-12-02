@@ -9,7 +9,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use wasmtime::component::{Component, Linker, ResourceTable};
@@ -140,6 +140,13 @@ impl Drop for Inner {
     }
 }
 
+fn ticks_owed(ticked: &mut u64, elapsed: Duration) -> u64 {
+    let due = u64::try_from(elapsed.as_nanos() / TICK.as_nanos()).unwrap_or(u64::MAX);
+    let owed = due.saturating_sub(*ticked);
+    *ticked = (*ticked).max(due);
+    owed
+}
+
 impl WasmRunner {
     /// Compiles a component from its bytes, which takes a moment: build one value and keep it.
     /// Fails with [`WasmError::Unavailable`] when the bytes are not a `wasi:cli/command`
@@ -170,9 +177,13 @@ impl WasmRunner {
         thread::Builder::new()
             .name("rinse-wasm-epoch".into())
             .spawn(move || {
+                let started = Instant::now();
+                let mut ticked = 0;
                 while !stop.load(Ordering::Relaxed) {
                     thread::sleep(TICK);
-                    ticking.increment_epoch();
+                    for _ in 0..ticks_owed(&mut ticked, started.elapsed()) {
+                        ticking.increment_epoch();
+                    }
                 }
             })
             .map_err(|_| WasmError::Unavailable)?;
