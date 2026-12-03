@@ -7,18 +7,19 @@
 //! what the bytes mean; callers parse and validate the output as untrusted.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Barrier, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use wasmtime::component::{Component, Linker, ResourceTable};
-use wasmtime::{Config, Engine, ResourceLimiter, Store, Trap};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, Trap, UpdateDeadline};
 use wasmtime_wasi::p2::bindings::sync::CommandPre;
 use wasmtime_wasi::p2::pipe::{MemoryInputPipe, MemoryOutputPipe};
 use wasmtime_wasi::{HostMonotonicClock, HostWallClock, I32Exit, WasiCtx, WasiCtxView, WasiView};
 
 const TICK: Duration = Duration::from_millis(5);
+const TICKER_NAME: &str = "rinse-wasm-tick";
 const MAX_TABLE_ELEMENTS: usize = 100_000;
 
 /// How Wasmtime executes the component.
@@ -140,18 +141,16 @@ impl Drop for Inner {
     }
 }
 
-fn ticks_owed(ticked: &mut u64, elapsed: Duration) -> u64 {
-    let due = u64::try_from(elapsed.as_nanos() / TICK.as_nanos()).unwrap_or(u64::MAX);
-    let owed = due.saturating_sub(*ticked);
-    *ticked = (*ticked).max(due);
-    owed
+fn expired(deadline: Option<Instant>, now: Instant) -> bool {
+    deadline.is_some_and(|deadline| now >= deadline)
 }
 
 impl WasmRunner {
     /// Compiles a component from its bytes, which takes a moment: build one value and keep it.
     /// Fails with [`WasmError::Unavailable`] when the bytes are not a `wasi:cli/command`
     /// component linking against WASI 0.2, or Wasmtime cannot run on this platform, and for
-    /// [`Backend::Native`] where [`NATIVE_ALLOWED`] is false.
+    /// [`Backend::Native`] where [`NATIVE_ALLOWED`] is false. Every thread it starts is running
+    /// when it returns.
     pub fn new(component: &[u8], backend: Backend) -> Result<Self, WasmError> {
         if !allowed(backend, NATIVE_ALLOWED) {
             return Err(WasmError::Unavailable);
@@ -171,22 +170,23 @@ impl WasmRunner {
             .instantiate_pre(&component)
             .and_then(CommandPre::new)
             .map_err(|_| WasmError::Unavailable)?;
+        rayon::broadcast(|_| ());
         let ticker = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&ticker);
         let ticking = engine.clone();
+        let started = Arc::new(Barrier::new(2));
+        let running = Arc::clone(&started);
         thread::Builder::new()
-            .name("rinse-wasm-epoch".into())
+            .name(TICKER_NAME.into())
             .spawn(move || {
-                let started = Instant::now();
-                let mut ticked = 0;
+                running.wait();
                 while !stop.load(Ordering::Relaxed) {
                     thread::sleep(TICK);
-                    for _ in 0..ticks_owed(&mut ticked, started.elapsed()) {
-                        ticking.increment_epoch();
-                    }
+                    ticking.increment_epoch();
                 }
             })
             .map_err(|_| WasmError::Unavailable)?;
+        started.wait();
         Ok(Self {
             inner: Arc::new(Inner {
                 engine,
@@ -266,12 +266,15 @@ impl Inner {
             },
         );
         store.limiter(|s| &mut s.limiter);
-        let millis = u64::try_from(limits.time_budget.as_millis()).unwrap_or(u64::MAX);
-        let ticks = millis
-            .max(1)
-            .div_ceil(TICK.as_millis() as u64)
-            .saturating_add(1);
-        store.set_epoch_deadline(ticks);
+        let deadline = Instant::now().checked_add(limits.time_budget);
+        store.epoch_deadline_callback(move |_| {
+            Ok(if expired(deadline, Instant::now()) {
+                UpdateDeadline::Interrupt
+            } else {
+                UpdateDeadline::Continue(1)
+            })
+        });
+        store.set_epoch_deadline(1);
 
         let outcome = self
             .pre

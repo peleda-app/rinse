@@ -103,14 +103,35 @@ fn spinning_component_times_out() {
 }
 
 #[test]
-fn the_epoch_follows_wall_time_when_the_ticker_oversleeps() {
-    let mut ticked = 0;
-    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(4)), 0);
-    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(5)), 1);
-    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(100)), 19);
-    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(103)), 0);
-    assert_eq!(ticks_owed(&mut ticked, Duration::from_millis(3_000)), 580);
-    assert_eq!(ticked, 600);
+fn the_deadline_is_wall_time_from_the_start_of_the_call() {
+    let now = Instant::now();
+    assert!(!expired(Some(now + Duration::from_millis(1)), now));
+    assert!(expired(Some(now), now));
+    assert!(expired(Some(now), now + Duration::from_secs(1)));
+    assert!(!expired(None, now));
+
+    let limits = Limits {
+        time_budget: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    for runner in both() {
+        let engine = runner.inner.engine.clone();
+        let burst = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            for _ in 0..100_000 {
+                engine.increment_epoch();
+            }
+        });
+        let started = Instant::now();
+        assert_eq!(
+            runner.run_blocking(b"spin".to_vec(), &limits),
+            Err(WasmError::Timeout)
+        );
+        let elapsed = started.elapsed();
+        burst.join().unwrap();
+        assert!(elapsed >= limits.time_budget, "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+    }
 }
 
 #[test]

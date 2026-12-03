@@ -13,6 +13,7 @@ pulley = []
 
 [dependencies]
 bytes.workspace = true
+rayon.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
 wasmtime = { workspace = true, features = ["pulley"] }
